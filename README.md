@@ -12,6 +12,8 @@
 - **连续撤销/重做**：一次拖拽手势只产生一条历史；属性连续输入自动合并；上限 120 步。
 - **保存与恢复**：IndexedDB 单记录原子写入，支持手动保存、静默自动保存（防抖 4 秒）以及关页前 flush；刷新后可从“恢复”加载。
 - **工程版播放守卫**：播放循环带代数（generation）标记，任何新拖动/新编辑立即作废旧的异步求值，旧 `requestAnimationFrame` 不会回写覆盖新状态。
+- **动画交付包（PNG 序列 + 可回放清单）**：按用户指定画布、透明背景、帧率与时段导出 ZIP；两种包结构可选（定尺寸完整帧 / 裁透明边 + 偏移）；采样 `[起点, 终点)`、末尾不足一帧不补；全透明帧保留并保持续时；导出即冻结场景，导出中撤销不影响本次包；取消/中断不产出清单，重试不混旧帧。
+- **包回放器 + 回环校验**：重新导入包、按清单偏移还原完整 RGBA，用冻结场景重渲“未裁参考”逐像素比对，差异精确定位到坐标与两侧 RGBA；回放器兼容两种包结构，按每帧真实 `duration` 摆放（空帧也占满时长）。
 
 ## 坐标与矩阵约定（详情面板内同样明示）
 
@@ -25,6 +27,65 @@
 1. **层级成环 / 自引用**：目标父级是当前对象的后代 → 拒绝。
 2. **父不可逆**：新父链上存在零缩放，世界矩阵行列式为 0 无法求逆 → 拒绝。
 3. **剪切分解不支持**：保留世界姿态所需的局部矩阵含剪切分量（列向量不正交），本工具只支持 TRS 分解 → 拒绝。
+
+## 动画导出交付包（PNG 序列 + 可回放清单）
+
+导出入口在右侧“导出交付包 / 导入回放”面板。用户可指定：
+
+| 参数 | 说明 |
+| --- | --- |
+| 画布 | 宽、高（整数像素，1..4096；默认 960×560，即舞台逻辑尺寸） |
+| 透明背景 | 勾选：清成透明并排除 `isBackground` 对象；不勾选：白底并包含背景 |
+| 帧率 | fps（0 < fps ≤ 120） |
+| 时段 | `[起点, 终点)`，**含起点不含终点**；末尾不足一帧按真实差值持续，**不补齐** |
+
+包结构（两种，回放器都兼容）：
+
+- **crop（裁透明边 + 偏移）**：每帧按 `alpha>0` 求最小整数包围盒裁切，`alpha=1` 的微透明边也保留；清单记录 `offsetX/offsetY/width/height`。全透明帧不产出 PNG（`image:null`、尺寸 0×0），**但仍保留该帧的持续时长**。消费者按清单贴图即可逐像素还原，空白少但需要按偏移摆放。
+- **full（定尺寸完整帧）**：每帧 PNG 恒为原画布尺寸，偏移恒为 0，直接摆放；全透明帧也是一张全透明定尺寸 PNG。透明区域大、体积大，但消费端“直接摆放”无需还原偏移。
+
+画布边界之外的内容在渲染时即被画布裁剪，天然满足“画布外内容裁去”。清单字段（`manifest.json`，`format=puppet-frame-package` v1）：
+
+```
+canvas {width,height}        原画布尺寸
+frameRate, range {start,end,includeStart:true,includeEnd:false}   帧率与时段
+transparentBackground
+frames[]:
+  index, time, duration      帧号、文档绝对时刻(秒)、该帧持续秒数（末帧可 < 1/fps）
+  empty                      alpha 全 0 的帧
+  imageId                    runId#index，跨包唯一（防止混入别版旧帧）
+  image                      包内 PNG 路径（crop 空帧为 null）
+  offsetX, offsetY           原画布坐标系中的整数贴图偏移
+  width, height              PNG 实际像素尺寸
+  opaquePixels               alpha>0 像素数（真实计数，不是估计）
+  transparentPixels          画布面积 - opaquePixels
+  bytes, crc32               PNG 字节数与 CRC32（完整性校验）
+sceneFile / sceneCrc32       冻结场景素材文件与校验值
+runId, createdAt, source     导出批次与来源文档（冻结时的版本号）
+complete:true                只有完整导出才为 true；中断导出不产出清单
+placement {mode, instructions} 随包结构变化的摆放说明
+```
+
+ZIP 内条目：`frames/frame_XXXX.png`（crop 空帧无此文件）、`scene.json`（导出开始时的冻结场景素材）、`manifest.json`（最后写入，代表完整）。
+
+### 导出与中断纪律
+
+- **冻结场景**：导出开始时 `structuredClone` 一份快照，逐帧采样/渲染基于快照。导出进行中撤销/编辑原文档不影响本包；这些后续编辑留待下次导出。
+- **导出中撤销**：安全。导出不读取正在编辑的 store 状态，冻结快照独立。
+- **取消**：帧边界协作式取消，抛出 `ExportCancelledError`，**不产出任何清单**；重复点击取消不会生成第二个包。
+- **重试不混旧帧**：每次导出生成全新 `runId`，帧 `imageId` 全部为本包前缀；独立缓冲，不复用上一版帧。导入端会拒绝 `imageId` 不属于本包 `runId` 的清单。
+- **回环校验**：每帧编码后立即用同一份 PNG 重新解码、按偏移贴回、与未裁参考逐像素比较；包级别再用交付出去的 ZIP 重新导入复核。只有逐帧零差异的包才算 `ok`。
+
+> 压缩体积随画面内容变化，**不承诺固定压缩比**。半透明描边、只剩边角、时段非整帧倍数等场景，均以“实际图尺寸 + alpha>0 像素计数 + 逐像素比对”核对，而不是拿压缩率推断正确性。
+
+### 验证载体：走出画布演示
+
+面板内“载入走出画布演示”会载入 `createWalkOffDocument()`：带半透明描边的小人从画布左侧走入、向右行走、最终完全离开画布右侧。用它可观察：
+
+- “偏移变化”：crop 模式下 `offsetX` 随行走单调增大；
+- “空帧持续”：角色完全离开后若干帧 `empty:true`，crop 模式无 PNG 但 `duration` 不为零，回放时能看到一段空屏；
+- “重新导入并还原完整 RGBA”：面板自动解包、按清单还原整幅画布并逐像素比对；
+- “位置等于编辑时”：还原后的不透明包围盒 `(minX,minY,w,h)` 精确等于清单 `(offsetX,offsetY,width,height)`。
 
 ## 本地开发与启动
 
@@ -68,15 +129,20 @@ docker compose down  # 停止
 | 撤销重做 | 工具栏按钮，或 Ctrl/⌘+Z、Ctrl/⌘+Shift+Z、Ctrl+Y |
 | 删除 | 对象树 ✕ 或 Delete/Backspace 键（连带后代，选区自动修复到有效对象） |
 | 保存/恢复 | 工具栏 💾 保存 / 📂 恢复 / 🗑 删档；另有 4 秒防抖自动保存 |
+| 导出交付包 | 右侧“导出交付包”面板设参数 → ▶ 导出 ZIP（自动回环校验 + 回放） |
+| 导入/回放包 | 面板 📥 导入包（.zip）→ 自动校验并回放；帧表逐帧列尺寸/偏移/透明面积 |
+| 走出画布演示 | 面板“载入走出画布演示”，可观察偏移变化与空帧续时 |
 
 ## 已执行的验证（均实际运行通过）
 
 | 验证项 | 命令 / 方式 | 结果 |
 | --- | --- | --- |
 | TypeScript 严格类型检查 | `tsc -b`（strict + noUnusedLocals） | 通过，无错误 |
-| 单元/组件测试 50 个 | `vitest run` | 6 个测试文件全部通过 |
-| 生产构建 | `vite build` | 成功，产物约 177 KB（gzip 58.6 KB） |
+| 单元/组件测试 82 个 | `vitest run` | 8 个文件全部通过（新增 28 + 4 导出/导入/回放/玩家用例，含真实 Skia 渲染） |
+| 生产构建 | `vite build` | 成功，产物约 226.1 KB（gzip 78.9 KB，含 PNG/ZIP 编解码与导出面板） |
 | 开发服务器冒烟 | `vite` 后 curl 首页与模块转译 | 200，模块正常编译 |
+| 导出/导入/回放专项 | `vitest run src/core/export.test.ts src/components/ExportPanel.test.tsx` | 32 个用例全部通过（真实 Skia 渲染逐像素比对） |
+| 离线端到端 | `npm run verify:export -- --fps 12 --end 2.7` | 33 帧/11 空帧，重导入零差异；末帧 0.0333s<1/12s；偏移 0→950 单调 |
 
 测试覆盖的关键场景：
 
@@ -89,6 +155,15 @@ docker compose down  # 停止
 - 播放代数守卫：fake timer 推进播放后发起新拖动，旧 rAF 再触发也不会回写采样结果。
 - IndexedDB（fake-indexeddb）保存/恢复后层级、order、局部值、关键帧、rootOrder 完整一致。
 - App 级挂载：三栏 UI 渲染、树选中联动详情、撤销按钮可用性、零缩放换父拒绝横幅。
+- 导出/导入/回放（Node + @napi-rs/canvas 真实 Skia 渲染，逐像素比对）：
+  - 时段含起点不含终点、末尾不足一帧不补（0→2.7s@24fps=65 帧、末帧 < 1/fps；0.1→0.6s@24fps=12 帧；整帧倍数每帧满时长）。
+  - PNG 编解码：任意半透明像素逐通道 0 差异；损坏 CRC 明确报错。
+  - 裁切：`alpha=1` 微透明像素计入包围盒；全透明返回 null；裁切→贴回逐像素一致；负偏移/越界不写错行。
+  - 走出画布动画：crop 偏移随行走单调不减；离开后空帧持续时长 > 0 且总时长=时段；重导入用冻结场景重渲参考逐像素 0 差异；还原后 alpha 框=清单偏移+尺寸。
+  - full 包每帧 960×560、零偏移、含全透明整幅帧，还原一致。
+  - 导出中撤销不影响冻结包；导出中取消不产出清单、不标 complete；两次导出 runId/imageId 完全不同；`complete=false`、缺 manifest、imageId 混别版、PNG 字节篡改均被导入拒绝。
+  - 回放按 duration 定位帧（空帧占满续时），crop 按 offset 贴图、full 整幅贴图，与还原 RGBA 逐字节一致。
+  - 半透明描边与只剩边角的真实图像尺寸、alpha>0 像素数、透明面积均按实际计数核对；篡改 PNG 像素与偏移能定位差异坐标。
 
 ## 目录结构
 
@@ -102,10 +177,21 @@ src/
 │   ├── character.ts    # 内置矢量人偶与背景的工厂（稳定编号）
 │   ├── renderer.ts     # Canvas 绘制、选中手柄、命中测试（背景隔离）
 │   ├── storage.ts      # IndexedDB 持久化与关页 flush
-│   └── store.ts        # 框架无关状态中心：快照历史、拖拽合并、播放代数
-├── components/         # CanvasStage / ObjectTree / DetailsPanel / Timeline / Toolbar
+│   ├── store.ts        # 框架无关状态中心：快照历史、拖拽合并、播放代数
+│   ├── frames.ts       # 帧时段规划：[start,end) 含起点不含终点、末帧不补齐
+│   ├── pixels.ts       # alpha 包围盒/裁切/贴回/逐像素比较/透明计数
+│   ├── png.ts          # 自实现 8 位 RGBA PNG 编解码（逐行最优滤波，CRC 校验）
+│   ├── zipWriter.ts    # 最小 store ZIP 写入器（跨 realm 安全、输出可复现）
+│   ├── exportTypes.ts  # 交付包清单类型与摆放说明（导出/导入共用契约）
+│   ├── exportRenderer.ts # 离屏画布渲染器（浏览器 DOM canvas / 测试 Skia）
+│   ├── exporter.ts     # 冻结快照、逐帧渲染/裁切/编码、回环校验、打包
+│   ├── packageImport.ts# 解包、清单完整性校验、按偏移还原完整 RGBA、逐像素复核
+│   ├── player.ts       # 回放计划、按 duration 摆帧、兼容 full/crop 的贴图
+│   └── character.ts    # 内置人偶 + createWalkOffDocument() 走出画布演示
+├── components/         # CanvasStage / ObjectTree / DetailsPanel / Timeline / Toolbar / ExportPanel
 ├── hooks/useStore.ts   # useSyncExternalStore 适配
-└── test/setup.ts       # jsdom 下的 rAF / Canvas2D / IndexedDB 桩
+├── test/setup.ts       # jsdom 下的 rAF / Canvas2D / IndexedDB / Blob.arrayBuffer 桩
+└── test/nodeRenderer.ts # 测试用 @napi-rs/canvas（Skia）渲染后端
 ```
 
 ## 设计取舍说明

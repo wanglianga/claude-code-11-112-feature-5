@@ -34,3 +34,16 @@ if (typeof HTMLCanvasElement !== 'undefined') {
   };
   HTMLCanvasElement.prototype.getContext = stubGetContext as unknown as typeof HTMLCanvasElement.prototype.getContext;
 }
+
+// jsdom 的 Blob/File 未实现 arrayBuffer()：补一个基于 FileReader 的实现，
+// 让“导入 ZIP 文件”路径在组件测试中走真实读取流程
+if (typeof Blob !== 'undefined' && typeof (Blob.prototype as Blob & { arrayBuffer?: unknown }).arrayBuffer !== 'function') {
+  (Blob.prototype as Blob & { arrayBuffer: () => Promise<ArrayBuffer> }).arrayBuffer = function arrayBuffer(this: Blob): Promise<ArrayBuffer> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}

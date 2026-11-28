@@ -6,3 +6,5 @@ dist
 Dockerfile
 docker-compose.yml
 docker
+scripts
+*.tsbuildinfo

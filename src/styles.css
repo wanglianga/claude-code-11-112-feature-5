@@ -482,3 +482,253 @@ canvas.stage:active {
     overflow-y: visible;
   }
 }
+
+/* ---------- 导出 / 回放 ---------- */
+.export-panel {
+  flex-shrink: 0;
+}
+
+.export-intro {
+  margin: 0 0 8px;
+}
+
+.export-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.export-field > span {
+  color: var(--muted);
+}
+
+.export-field select,
+.export-field input[type='number'] {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.export-field.checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-field.checkbox span {
+  color: var(--text);
+}
+
+.inline-inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.inline-inputs input[type='number'] {
+  width: 70px;
+}
+
+.export-preview {
+  margin: 8px 0 4px;
+  color: var(--text);
+}
+
+.export-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #4a90ff;
+}
+
+.hidden-file {
+  display: none;
+}
+
+.export-progress {
+  margin-top: 8px;
+}
+
+.progress-bar {
+  height: 6px;
+  background: var(--panel-2);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.1s linear;
+}
+
+.export-message {
+  font-size: 12px;
+  color: var(--ok);
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+
+.export-error {
+  font-size: 12px;
+  color: #ffb8b8;
+  background: rgba(224, 93, 93, 0.12);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.export-error-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: #ffb8b8;
+  line-height: 1.5;
+}
+
+.export-result {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+.verify-summary {
+  margin-top: 10px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.verify-summary.ok {
+  background: rgba(124, 201, 143, 0.12);
+  border: 1px solid rgba(124, 201, 143, 0.5);
+}
+
+.verify-summary.bad {
+  background: rgba(224, 93, 93, 0.12);
+  border: 1px solid rgba(224, 93, 93, 0.5);
+}
+
+.verify-summary h4 {
+  margin: 0 0 4px;
+}
+
+.verify-summary p {
+  margin: 2px 0;
+}
+
+.player-block {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+.player-block h4 {
+  margin-top: 0;
+}
+
+.player-canvas {
+  width: 100%;
+  max-width: 300px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  /* 透明画布用棋盘格底纹，便于核对空帧确实没有可见像素 */
+  background-color: #3a4150;
+  background-image:
+    linear-gradient(45deg, #2b303b 25%, transparent 25%),
+    linear-gradient(-45deg, #2b303b 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2b303b 75%),
+    linear-gradient(-45deg, transparent 75%, #2b303b 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  image-rendering: pixelated;
+  display: block;
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.player-controls input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.player-readout {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.frame-table-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.frame-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.frame-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-2);
+  padding: 4px 5px;
+  text-align: left;
+  font-weight: normal;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.frame-table td {
+  padding: 3px 5px;
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.frame-table tr.current td {
+  background: var(--accent-soft);
+}
+
+.frame-table tr.empty td {
+  color: var(--warn);
+}
+
+.warn {
+  color: var(--warn);
+}

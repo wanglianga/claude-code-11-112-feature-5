@@ -6,6 +6,7 @@ import { CanvasStage } from './components/CanvasStage';
 import { ObjectTree } from './components/ObjectTree';
 import { DetailsPanel } from './components/DetailsPanel';
 import { Timeline } from './components/Timeline';
+import { ExportPanel } from './components/ExportPanel';
 import { useWorkbenchStore } from './hooks/useStore';
 
 export default function App() {
@@ -92,6 +93,7 @@ export default function App() {
         </div>
         <div className="right-col">
           <DetailsPanel store={store} />
+          <ExportPanel store={store} />
         </div>
       </main>
     </div>

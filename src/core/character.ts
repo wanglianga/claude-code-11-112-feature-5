@@ -281,3 +281,77 @@ function buildLeg(
     }),
   );
 }
+
+// ---------------------------------------------------------------------------
+// 导出验证载体：角色由左走右再完全离开画布的演示场景
+// ---------------------------------------------------------------------------
+
+/**
+ * 一个可复现“走出画布”的演示场景，供导出/导入验证使用：
+ * - 小人（带半透明描边胶囊，用于核半透明边也保留 alpha>0）从画布左侧走入，
+ *   向右行走，最后整幅走出右侧画布完全消失；
+ * - 从 t=1.6s 起角色完全在画布外，产生若干“空帧”；空帧仍有持续时长，
+ *   回放时要能看到一段“空屏”而不是被时间轴直接跳过。
+ *
+ * 关键帧故意用非整帧倍数的时段（如 0 → 2.7s 后导出），
+ * 配合“末尾不足一帧不补”的规则核对帧数与时长。
+ */
+export function createWalkOffDocument(): SceneDocument {
+  const objects: Record<string, SceneObject> = {};
+  let order = 0;
+  const put = (o: SceneObject): SceneObject => {
+    objects[o.id] = o;
+    order += 1;
+    return o;
+  };
+
+  put({
+    id: 'walk-bg',
+    name: '演示背景',
+    parentId: null,
+    order: order,
+    local: { tx: 0, ty: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+    keyframes: [],
+    shape: { kind: 'rect', w: 960, h: 560, fill: '#f4f1ea' },
+    isBackground: true,
+  });
+
+  // 角色根：从画布左侧外开始，向右走并最终完全离开画布
+  put({
+    id: 'walk-root',
+    name: '行走小人',
+    parentId: null,
+    order: order,
+    local: { tx: -80, ty: 300, rotation: 0, scaleX: 1, scaleY: 1 },
+    keyframes: [
+      { time: 0, values: { tx: -80, ty: 300 } },
+      { time: 1.2, values: { tx: 480, ty: 300 } },
+      { time: 2.0, values: { tx: 1040, ty: 300 } },
+      { time: 2.7, values: { tx: 1040, ty: 300 } },
+    ],
+    shape: {
+      kind: 'group',
+      fill: '#4f7db3',
+      stroke: 'rgba(53, 90, 134, 0.6)',
+      lineWidth: 3,
+      children: [
+        { shape: { kind: 'capsule', w: 56, h: 150, pivot: 'center', fill: '#4f7db3', stroke: 'rgba(53, 90, 134, 0.6)', lineWidth: 3 }, offset: { x: 0, y: -30 } },
+        { shape: { kind: 'ellipse', rx: 30, ry: 34, fill: '#f2c9a0', stroke: 'rgba(201, 154, 107, 0.6)', lineWidth: 3 }, offset: { x: 0, y: -130 } },
+        { shape: { kind: 'capsule', w: 22, h: 100, pivot: 'center', fill: '#3d4a5c', stroke: 'rgba(42, 51, 64, 0.6)', lineWidth: 3 }, offset: { x: -18, y: 70 } },
+        { shape: { kind: 'capsule', w: 22, h: 100, pivot: 'center', fill: '#3d4a5c', stroke: 'rgba(42, 51, 64, 0.6)', lineWidth: 3 }, offset: { x: 18, y: 70 } },
+      ],
+    },
+  });
+
+  return {
+    docId: 'walk-off-document',
+    name: '走出画布演示',
+    objects,
+    rootOrder: Object.values(objects)
+      .filter((o) => o.parentId === null)
+      .sort((a, b) => a.order - b.order)
+      .map((o) => o.id),
+    duration: 3,
+    version: 1,
+  };
+}

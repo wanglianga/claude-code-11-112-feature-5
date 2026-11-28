@@ -21,20 +21,10 @@ export function renderScene(
   height: number,
   options: RenderOptions,
 ): void {
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-
-  // 按全局 order 排序，保证父子与同级对象的遮挡关系一致
-  const ordered = Object.values(views).sort((a, b) => a.order - b.order);
-  for (const view of ordered) {
-    const obj = doc.objects[view.id];
-    if (!obj) continue;
-    ctx.save();
-    applyMatrix(ctx, view.world);
-    drawShape(ctx, obj.shape);
-    ctx.restore();
-  }
+  drawSceneObjects(ctx, doc, views, width, height, {
+    includeBackground: true,
+    clearColor: '#ffffff',
+  });
 
   // 选中高亮与变换手柄
   if (options.selectedId && views[options.selectedId] && !options.playing) {
@@ -58,6 +48,39 @@ export function renderScene(
       ctx.stroke();
       ctx.restore();
     }
+  }
+}
+
+/**
+ * 只绘制场景对象本身（无选中框/手柄），供导出帧使用。
+ * - clearColor 为 null 时清成透明（导出透明背景）；
+ * - includeBackground=false 时排除 isBackground 对象，让透明画布真正透出。
+ * 画布边界之外的图形由 canvas 自身裁剪，因此天然满足“画布外内容裁去”。
+ */
+export function drawSceneObjects(
+  ctx: CanvasRenderingContext2D,
+  doc: SceneDocument,
+  views: Record<string, ObjectView>,
+  width: number,
+  height: number,
+  options: { includeBackground: boolean; clearColor: string | null },
+): void {
+  ctx.clearRect(0, 0, width, height);
+  if (options.clearColor !== null) {
+    ctx.fillStyle = options.clearColor;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // 按全局 order 排序，保证父子与同级对象的遮挡关系一致
+  const ordered = Object.values(views).sort((a, b) => a.order - b.order);
+  for (const view of ordered) {
+    if (!options.includeBackground && view.isBackground) continue;
+    const obj = doc.objects[view.id];
+    if (!obj) continue;
+    ctx.save();
+    applyMatrix(ctx, view.world);
+    drawShape(ctx, obj.shape);
+    ctx.restore();
   }
 }
 
